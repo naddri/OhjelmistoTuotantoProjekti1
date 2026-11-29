@@ -38,7 +38,7 @@ A JavaFX desktop application for studying with flashcards. Students browse decks
 - Business: make studying easier and more engaging, and let teachers share material with students.
 - Technical: a clean layered design, secure handling of credentials and user input (OWASP-aware), automated unit testing with coverage reporting, a CI pipeline, and a containerised runtime.
 
-**Current scope.** The application is a prototype. Without a reachable database, data (users, decks, cards) is held in memory and is reset when the application closes; with the optional MariaDB database it is persisted. In-memory mode seeds three demo accounts on start-up (see [Setup](#5-setup--execution-instructions)).
+**Current scope.** The application stores its data (users, decks, cards) in a **MariaDB/MySQL database** (`quizcard_app`, schema in `quizcard_app.sql`), so accounts, decks and cards persist between runs. If no database is reachable at start-up, the application logs a warning and falls back to an in-memory mode that is reset when it closes; this mode is used by the Docker image and the automated UI tests and seeds three demo accounts (see [Setup](#5-setup--execution-instructions)).
 
 ---
 
@@ -48,8 +48,10 @@ A JavaFX desktop application for studying with flashcards. Students browse decks
 |------|------------|---------|
 | Language / runtime | Java (JDK) | 21 (`maven.compiler.release=21`) |
 | UI framework | JavaFX (`javafx-controls`) | 21.0.4 |
+| Database | MariaDB / MySQL, accessed through JDBC (`mariadb-java-client`) | driver 3.4.1; schema in `quizcard_app.sql` |
 | Build tool | Apache Maven | 3.9+ |
 | Unit testing | JUnit Jupiter (JUnit 5) | 5.11.0 |
+| Database and UI testing | H2 (in-memory, MySQL mode); TestFX with Monocle (headless JavaFX) | 2.2.224; 4.0.18 |
 | Test runner | maven-surefire-plugin | 3.5.0 |
 | Code coverage | JaCoCo (`jacoco-maven-plugin`) | 0.8.12 |
 | JavaFX run plugin | `javafx-maven-plugin` | 0.0.8 |
@@ -59,9 +61,9 @@ A JavaFX desktop application for studying with flashcards. Students browse decks
 
 **Runtime and platform notes**
 
-- No external runtime dependencies other than JavaFX. Password hashing uses the JDK's built-in PBKDF2 (`javax.crypto`), so no third-party security library is needed.
+- Runtime dependencies are JavaFX and the MariaDB JDBC driver. Password hashing uses the JDK's built-in PBKDF2 (`javax.crypto`), so no third-party security library is needed.
 - The JavaFX native classifier defaults to Windows (`javafx.platform=win` in `Project/pom.xml`). Override it with `-Djavafx.platform=linux` for Linux builds.
-- **Database:** no database is used by the current prototype; all data is stored in memory. The original plan was MariaDB for persistence (see the planned ER design in [Section 3](#er-design-planned-persistence)).
+- **Database:** user accounts, decks, categories and cards are stored in MariaDB/MySQL (see the [database schema](#er-design-database-schema) and [Section 5](#4-run-locally) for setup). Connection settings come from the `DB_URL`, `DB_USER` and `DB_PASSWORD` environment variables. If the database cannot be reached, the application falls back to in-memory storage.
 - **Localization:** the UI uses Java's built-in `ResourceBundle` with UTF-8 `.properties` files. English, Japanese, Russian, and Arabic are included; locale-aware number and date formatting uses the JDK's `NumberFormat` and `DateTimeFormatter`.
 - The Docker image renders the JavaFX window over X11, so running it on Windows needs an X server (for example Xming or VcXsrv). It installs Noto CJK fonts so Japanese UI text renders in the container.
 
@@ -95,9 +97,11 @@ The application follows a **layered architecture** with a clear split between th
 flowchart TD
     UI["Presentation layer<br/>FlashcardApp (JavaFX scenes: login, main, study, dashboard)"]
     SVC["Service layer<br/>AuthService, ReportService, CardBank"]
-    REPO["Repository layer<br/>DeckRepository (in-memory)"]
+    REPO["Repository layer<br/>DeckRepository"]
     DOM["Domain model<br/>User, Role, Deck, Card, DeckSortOption"]
     SEC["Security utilities<br/>PasswordHasher, InputSanitizer"]
+    DBC["Database access<br/>Database (JDBC connection)"]
+    DB[("MariaDB / MySQL<br/>quizcard_app")]
 
     UI --> SVC
     UI --> REPO
@@ -106,15 +110,21 @@ flowchart TD
     REPO --> DOM
     SVC --> SEC
     REPO --> SEC
+    SVC --> DBC
+    REPO --> DBC
+    DBC --> DB
 ```
 
 | Layer | Classes | Responsibility |
 |-------|---------|----------------|
 | Presentation | `FlashcardApp` | Builds and switches the JavaFX scenes, handles user events, shows validation errors |
-| Service | `AuthService`, `ReportService`, `CardBank` | Registration/login/authorization, dashboard analytics (cached), card content per deck |
-| Repository | `DeckRepository` | Stores decks and provides validated insert, search, subject filtering and sorting |
+| Service | `AuthService`, `ReportService`, `CardBank` | Registration/login/authorization (users stored in the `users` table), dashboard analytics (cached), card content per deck (stored in the `cards` table) |
+| Repository | `DeckRepository` | Stores decks (and their categories) in the database, and provides validated insert, search, subject filtering and sorting |
+| Database access | `Database` | Reads the connection settings from the environment and opens JDBC connections; all SQL uses parameterised statements |
 | Domain | `User`, `Role`, `Deck`, `Card`, `DeckSortOption` | Immutable records/enums with validation in their constructors |
 | Security utilities | `PasswordHasher`, `InputSanitizer` | Salted PBKDF2 hashing, input validation and sanitisation |
+
+**Data storage.** `AuthService`, `DeckRepository` and `CardBank` each take an optional `Database`. With one, they read from and write to MariaDB (a new deck and its cards are saved in one transaction, and a failed save is rolled back); without one, they keep the same data in memory. On start-up the four built-in decks and their cards are inserted if they are missing. A user's password is stored as `salt:hash` in `users.password_hash`, and decks without cards are not listed.
 
 ### UML class diagram
 
@@ -204,31 +214,53 @@ classDiagram
     User --> Role
 ```
 
-### ER design (planned persistence)
+### ER design (database schema)
 
-The prototype keeps data in memory. The relational design below is the planned MariaDB schema that would replace the in-memory collections.
+The application uses the MariaDB/MySQL schema in `quizcard_app.sql`. `users`, `categories`, `decks` and `cards` are used by the application today. A deck's subject is stored as its category. `study_progress` is part of the schema for future progress tracking and is not used yet.
 
 ```mermaid
 erDiagram
-    USER {
-        int id PK
+    USERS {
+        bigint id PK
         varchar username UK
-        varchar password_hash
-        varchar salt
-        enum role "STUDENT, TEACHER, ADMIN"
+        varchar email UK
+        varchar password_hash "salt:hash"
+        varchar first_name
+        varchar last_name
+        enum role "student, teacher, admin"
     }
-    DECK {
-        int id PK
-        varchar name
-        varchar subject
+    CATEGORIES {
+        bigint id PK
+        varchar name UK
     }
-    CARD {
-        int id PK
-        int deck_id FK
-        varchar front
-        varchar back
+    DECKS {
+        bigint id PK
+        bigint owner_id FK
+        bigint category_id FK
+        varchar title
+        enum visibility "private, public"
     }
-    DECK ||--o{ CARD : contains
+    CARDS {
+        bigint id PK
+        bigint deck_id FK
+        text question
+        text answer
+        int position
+        enum difficulty "easy, medium, hard"
+    }
+    STUDY_PROGRESS {
+        bigint student_id PK, FK
+        bigint card_id PK, FK
+        int times_seen
+        int times_correct
+        int times_incorrect
+        timestamp next_review_at
+    }
+    USERS ||--o{ DECKS : owns
+    CATEGORIES |o--o{ DECKS : groups
+    DECKS ||--o{ CARDS : contains
+    USERS ||--o{ STUDY_PROGRESS : studies
+    CARDS ||--o{ STUDY_PROGRESS : tracked_in
 ```
 
 ### Security-oriented design decisions
@@ -351,6 +383,8 @@ Measured on the development machine (JDK 21):
 
 ### Manual functional test scenarios
 
+These scenarios use the demo accounts, which exist in in-memory mode or when the database mode is started with `STUDYCARD_DEMO_ACCOUNTS=true`.
+
 | # | Scenario | Steps | Expected result |
 |---|----------|-------|-----------------|
 | 1 | Login with a demo account | Sign in as `student` / `student123` | Deck list ("Browse decks") is shown with the greeting `Hi, student (STUDENT)` |
@@ -375,6 +409,7 @@ Measured on the development machine (JDK 21):
 - JDK 21
 - Apache Maven 3.9 or newer
 - Git
+- MariaDB 10.x (or MySQL 8) to run the application with persistent storage. It is not needed to build or run the tests, and without it the application runs in in-memory mode
 - Optional: Docker (and an X server such as Xming or VcXsrv on Windows) to run the containerised version
 
 Verify the toolchain:
@@ -414,23 +449,48 @@ Test reports are written to `target/surefire-reports/` and the coverage report t
 
 ### 4. Run locally
 
+#### Set up the database
+
+1. Create the database and load the schema (from the repository root, where `quizcard_app.sql` is):
+
+   ```bash
+   mysql -u root -p -e "CREATE DATABASE quizcard_app CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+   mysql -u root -p quizcard_app < quizcard_app.sql
+   ```
+
+2. Tell the application how to connect with environment variables (PowerShell syntax shown; use `export` on Linux/macOS):
+
+   ```powershell
+   $env:DB_URL = "jdbc:mariadb://localhost:3306/quizcard_app?useUnicode=true&characterEncoding=utf8"   # default
+   $env:DB_USER = "your_user"                                                                             # default: root
+   $env:DB_PASSWORD = "your_password"                                                                     # default: empty
+   ```
+
+   An empty password is accepted only for a database on the local machine (with a warning); the application refuses to start against any other host without a password. Use a dedicated database user rather than `root` outside local development.
+
+3. Optional: set `STUDYCARD_DEMO_ACCOUNTS=true` to also create the three demo accounts listed below in the database. Without it, register a student account in the application. There is no screen for promoting users, so to make a teacher or administrator update the role in the database, for example `UPDATE users SET role = 'teacher' WHERE username = 'alice';`. The two sample rows in `quizcard_app.sql` have placeholder passwords and cannot sign in.
+
+On first start the application inserts the four built-in decks and their cards into the database if they are missing.
+
+#### Start the application
+
 ```bash
 mvn javafx:run
 ```
 
-By default no configuration or database setup is required: if no database is reachable the application keeps data in memory. To use a MariaDB/MySQL database created from `quizcard_app.sql`, set `DB_URL`, `DB_USER` and `DB_PASSWORD`. An empty password is only accepted for a database on the local machine.
+If the database cannot be reached, the application prints a warning and runs in in-memory mode instead, where nothing is saved and the demo accounts are always created. Check the console output at start-up to see which mode you are in.
 
-Choose a language from the **Language** menu to run the interface in that language, then sign in with one of the demo accounts, or register a new student account. The demo accounts are created in in-memory mode; with a database they are created only if `STUDYCARD_DEMO_ACCOUNTS=true` is set. After 5 failed sign-ins for a username, sign-in is blocked for that username for 5 minutes.
+Choose a language from the **Language** menu to run the interface in that language, then sign in with a demo account, or register a new student account. After 5 failed sign-ins for a username, sign-in is blocked for that username for 5 minutes.
 
-| Username | Password | Role |
-|----------|----------|------|
-| `student` | `student123` | Student |
-| `teacher` | `teacher123` | Teacher |
-| `admin` | `admin1234` | Administrator |
+| Username | Password | Role | Available |
+|----------|----------|------|-----------|
+| `student` | `student123` | Student | in-memory mode, or with `STUDYCARD_DEMO_ACCOUNTS=true` |
+| `teacher` | `teacher123` | Teacher | in-memory mode, or with `STUDYCARD_DEMO_ACCOUNTS=true` |
+| `admin` | `admin1234` | Administrator | in-memory mode, or with `STUDYCARD_DEMO_ACCOUNTS=true` |
 
 ### 5. Run with Docker (optional)
 
-The image contains the Linux JavaFX SDK and Noto CJK fonts, and displays the window through an X server.
+The image contains the Linux JavaFX SDK and Noto CJK fonts, and displays the window through an X server. The jar the image runs does not bundle the MariaDB driver, so the container always runs in **in-memory mode** (demo accounts, nothing saved). Use `mvn javafx:run` as described above to run against the database.
 
 1. Start an X server on the host (for example Xming or VcXsrv, with access control disabled).
 2. Build the jar and the image:
@@ -458,3 +518,4 @@ The repository root contains a `Jenkinsfile`. Create a Jenkins pipeline job from
 
 - Artturi Maanoja
 - Rafi Nadri
+- Frans Huhta-Koivisto
