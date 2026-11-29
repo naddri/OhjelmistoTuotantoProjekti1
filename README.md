@@ -458,4 +458,3 @@ The repository root contains a `Jenkinsfile`. Create a Jenkins pipeline job from
 
 - Artturi Maanoja
 - Rafi Nadri
-- Frans Huhta-Koivisto
