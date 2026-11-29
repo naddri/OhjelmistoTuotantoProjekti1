@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Holds the deck collection and provides validated inserts plus search,
@@ -81,7 +82,8 @@ public final class DeckRepository {
              ResultSet rs = stmt.executeQuery(
                      "SELECT id FROM users ORDER BY FIELD(role, 'admin', 'teacher', 'student'), id LIMIT 1")) {
             if (!rs.next()) {
-                throw new IllegalStateException("No user exists to own the deck");
+                throw new IllegalStateException(
+                        "No user exists to own the deck; register a user or set STUDYCARD_DEMO_ACCOUNTS=true");
             }
             ownerId = rs.getLong(1);
         }
@@ -158,13 +160,23 @@ public final class DeckRepository {
         return deck;
     }
 
-    /** Replaces the deck's stored card count, e.g. after a card is added to it, so summaries stay accurate. */
+    /**
+     * Replaces the stored card count of the deck with the same (case-insensitive) name, e.g. after a card is
+     * added to it, so summaries stay accurate. Matching by name keeps callers holding an older Deck record valid.
+     */
     public Deck updateCardCount(Deck deck, int newCardCount) {
-        int index = decks.indexOf(deck);
+        int index = -1;
+        for (int i = 0; i < decks.size(); i++) {
+            if (decks.get(i).name().equalsIgnoreCase(deck.name())) {
+                index = i;
+                break;
+            }
+        }
         if (index < 0) {
             throw new IllegalArgumentException("Deck not found: " + deck.name());
         }
-        Deck updated = new Deck(deck.name(), deck.subject(), newCardCount);
+        Deck current = decks.get(index);
+        Deck updated = new Deck(current.name(), current.subject(), newCardCount);
         decks.set(index, updated);
         version++;
         return updated;
@@ -182,7 +194,7 @@ public final class DeckRepository {
     public Set<String> subjects() {
         return decks.stream()
                 .map(Deck::subject)
-                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /** Returns decks matching the (case-insensitive) search text and subject filter, sorted per option. */

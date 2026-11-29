@@ -49,7 +49,7 @@ public final class FlashcardApp extends Application {
     private final AuthService authService = new AuthService(database);
     private final DeckRepository deckRepository = createDeckRepository();
     private final ReportService reportService = new ReportService(deckRepository, authService);
-    private final CardBank cardBank = new CardBank(database);
+    private final CardBank cardBank = createCardBank();
 
     private static Database connectDatabase() {
         Database db = Database.fromEnvironment();
@@ -69,11 +69,15 @@ public final class FlashcardApp extends Application {
         if (database == null) {
             return new DeckRepository(seeds);
         }
-        seedDemoAccounts();
-        DeckRepository repository = new DeckRepository(database, seeds);
-        new CardBank(database);
-        repository.reload();
-        return repository;
+        DemoAccounts.seedIfEnabled(authService, true, System::getenv);
+        return new DeckRepository(database, seeds);
+    }
+
+    /** Seeds card rows after the decks exist, then reloads because decks without cards aren't listed. */
+    private CardBank createCardBank() {
+        CardBank bank = new CardBank(database);
+        deckRepository.reload();
+        return bank;
     }
 
     private Stage stage;
@@ -89,7 +93,7 @@ public final class FlashcardApp extends Application {
     public void start(Stage primaryStage) {
         this.stage = primaryStage;
         if (database == null) {
-            seedDemoAccounts();
+            DemoAccounts.seedIfEnabled(authService, false, System::getenv);
         }
 
         stage.setTitle(text("app.title"));
@@ -149,19 +153,6 @@ public final class FlashcardApp extends Application {
         scrollPane.setFitToWidth(true);
         scrollPane.setStyle("-fx-background-color: " + BACKGROUND + "; -fx-background: " + BACKGROUND + ";");
         return scrollPane;
-    }
-
-    /** Demo accounts so reviewers can sign in immediately without registering first. */
-    private void seedDemoAccounts() {
-        seedAccount("admin", "admin1234", Role.ADMIN);
-        seedAccount("teacher", "teacher123", Role.TEACHER);
-        seedAccount("student", "student123", Role.STUDENT);
-    }
-
-    private void seedAccount(String username, String password, Role role) {
-        if (authService.findByUsername(username).isEmpty()) {
-            authService.register(username, password.toCharArray(), role);
-        }
     }
 
     // ---------------------------------------------------------------- login
@@ -256,7 +247,8 @@ public final class FlashcardApp extends Application {
             case "Invalid username or password" -> text("error.invalidCredentials");
             case "Username is already taken" -> text("error.usernameTaken");
             case "Username must be 3-32 characters (letters, digits, '.', '_' or '-')" -> text("error.usernameRule");
-            case "Password must be at least 8 characters" -> text("error.passwordRule");
+            case "Password must be 8-128 characters" -> text("error.passwordRule");
+            case AuthService.LOCKED_OUT_MESSAGE -> text("error.tooManyAttempts");
             case "Deck name cannot be blank" -> text("error.deckName");
             case "Deck subject cannot be blank" -> text("error.deckSubject");
             case "A deck needs at least one card" -> text("error.deckCardCount");
@@ -345,7 +337,8 @@ public final class FlashcardApp extends Application {
         VBox content = new VBox(20, topBar(() -> showMainScene(
                 searchText[0], subjectFilter[0], sortOption[0])), heading(), searchBar, deckListHolder);
         if (currentUser.canManageContent()) {
-            content.getChildren().add(addDeckForm(refreshList));
+            content.getChildren().add(addDeckForm(() -> showMainScene(
+                    searchText[0], subjectFilter[0], sortOption[0])));
         }
         content.setMaxWidth(460);
         content.setPadding(new Insets(32, 22, 43, 22));
@@ -443,7 +436,7 @@ public final class FlashcardApp extends Application {
         button.setPadding(new Insets(12, 15, 12, 15));
         button.setStyle("-fx-background-color: transparent; -fx-border-color: transparent transparent #E2DCCE transparent; -fx-border-width: 0 0 1 0; -fx-cursor: hand;");
         button.setOnAction(event -> {
-            if (!deck.equals(currentDeck)) {
+            if (currentDeck == null || !deck.name().equalsIgnoreCase(currentDeck.name())) {
                 studyIndex = 0;
                 showingAnswer = false;
             }

@@ -38,7 +38,7 @@ A JavaFX desktop application for studying with flashcards. Students browse decks
 - Business: make studying easier and more engaging, and let teachers share material with students.
 - Technical: a clean layered design, secure handling of credentials and user input (OWASP-aware), automated unit testing with coverage reporting, a CI pipeline, and a containerised runtime.
 
-**Current scope.** The application is a prototype. Data (users, decks, cards) is held in memory and is reset when the application closes. Three demo accounts are seeded on start-up (see [Setup](#5-setup--execution-instructions)).
+**Current scope.** The application is a prototype. Without a reachable database, data (users, decks, cards) is held in memory and is reset when the application closes; with the optional MariaDB database it is persisted. In-memory mode seeds three demo accounts on start-up (see [Setup](#5-setup--execution-instructions)).
 
 ---
 
@@ -79,7 +79,7 @@ Localization is implemented without third-party dependencies:
   - App/login/common: `app.title`, `language.label`, `login.title`, `login.subtitle`, `login.registerTitle`, `login.registerSubtitle`, `login.username`, `login.password`, `login.signIn`, `login.createAccount`, `login.newAccount`, `login.existingAccount`, `common.back`, `common.logout`
   - Decks/sorting: `decks.welcome`, `decks.dashboard`, `decks.search`, `decks.allSubjects`, `decks.title`, `decks.summary`, `decks.cardSummary`, `decks.card.one`, `decks.card.many`, `decks.empty`, `sort.name`, `sort.subject`, `sort.cards`
   - Forms/study: `deckForm.title`, `deckForm.name`, `deckForm.subject`, `deckForm.cardCount`, `deckForm.add`, `cardForm.title`, `cardForm.add`, `study.backToDecks`, `study.hint`, `study.previous`, `study.flip`, `study.next`, `study.answer`, `study.question`, `study.progress`
-  - Dashboard/roles/errors: `dashboard.title`, `dashboard.totalDecks`, `dashboard.totalCards`, `dashboard.averageCards`, `dashboard.registeredUsers`, `dashboard.subjectBreakdown`, `dashboard.generatedAt`, `role.student`, `role.teacher`, `role.admin`, `error.invalidCredentials`, `error.usernameTaken`, `error.usernameRule`, `error.passwordRule`, `error.deckName`, `error.deckSubject`, `error.deckCardCount`, `error.cardQuestion`, `error.cardAnswer`, `error.wholeNumber`, `error.deckNotFound`, `error.userSave`, `error.deckSave`, `error.cardSave`, `error.passwordHash`, `error.unknown`
+  - Dashboard/roles/errors: `dashboard.title`, `dashboard.totalDecks`, `dashboard.totalCards`, `dashboard.averageCards`, `dashboard.registeredUsers`, `dashboard.subjectBreakdown`, `dashboard.generatedAt`, `role.student`, `role.teacher`, `role.admin`, `error.invalidCredentials`, `error.usernameTaken`, `error.usernameRule`, `error.passwordRule`, `error.tooManyAttempts`, `error.deckName`, `error.deckSubject`, `error.deckCardCount`, `error.cardQuestion`, `error.cardAnswer`, `error.wholeNumber`, `error.deckNotFound`, `error.userSave`, `error.deckSave`, `error.cardSave`, `error.passwordHash`, `error.unknown`
 
 Essential localization resources are the property files and native/professional translators who can review terminology and right-to-left rendering. Contributors can edit the UTF-8 files directly; no localization CMS or third-party library is required. Keep every key present in every language bundle and run `mvn test` from `Project` after changing translations.
 
@@ -234,10 +234,13 @@ erDiagram
 ### Security-oriented design decisions
 
 - **Password storage (OWASP A02):** passwords are never stored in plain text. `PasswordHasher` uses PBKDF2WithHmacSHA256 with a random 16-byte salt per user, 120,000 iterations and a 256-bit key, and compares hashes in constant time.
-- **Input handling (OWASP A03):** `InputSanitizer` strips control characters and `<`/`>` markup delimiters, trims and caps input at 120 characters. Usernames must match `[A-Za-z0-9._-]{3,32}` and passwords need at least 8 characters.
+- **Input handling (OWASP A03):** all SQL uses parameterised statements, so user text can never change a query. `InputSanitizer` removes control characters and Unicode bidirectional-override characters (which can visually spoof text), trims, and caps names/subjects at 120 characters and card text at 1,000 (without splitting emoji). `<` and `>` are deliberately kept: the UI renders plain JavaFX labels that never interpret markup, and stripping them corrupted legitimate content such as `x < y`. Usernames must match `[A-Za-z0-9._-]{3,32}` and passwords must be 8-128 characters (the upper bound stops very long passwords being used to burn CPU in the hash function).
+- **Brute-force protection (OWASP A07):** after 5 failed logins for a username, further attempts are rejected for 5 minutes without hashing anything. The counter resets after a successful login or once the lockout period has passed, applies identically to unknown usernames (so it reveals nothing), is case-insensitive, and tracks at most 10,000 usernames so a flood of random names cannot exhaust memory.
 - **Authorization:** `AuthService.isAuthorized` implements a role hierarchy (`ADMIN` > `TEACHER` > `STUDENT`). The UI only shows content-management controls to teachers/admins and the dashboard to admins.
-- **Generic login errors:** a failed login always returns "Invalid username or password" so it does not reveal whether a username exists.
-- **Performance:** `ReportService` caches the dashboard report and recomputes it only when `DeckRepository.version()` changes.
+- **Generic login errors:** a failed login always returns "Invalid username or password", and unknown usernames cost the same hashing time as real ones, so neither the message nor the response time reveals whether a username exists.
+- **Secure configuration (OWASP A05):** the database is configured only through `DB_URL`, `DB_USER` and `DB_PASSWORD`. An empty database password is accepted only for a database on the local machine (with a warning); the application refuses to start against a non-local host without one. The publicly documented demo accounts are created only in in-memory mode, or in database mode when `STUDYCARD_DEMO_ACCOUNTS=true` is set explicitly.
+- **No credential leakage:** `User.toString()` is redacted so the password hash and salt cannot end up in logs.
+- **Performance:** `ReportService` caches the dashboard report and recomputes it only when the deck collection or the user count changes.
 
 ### Development process
 
@@ -254,33 +257,97 @@ erDiagram
 ### Methodology
 
 1. **Automated unit tests (JUnit 5).** Every domain, service, repository and security class has a test class under `Project/src/test/java/com/flashcards/`. Tests run with `mvn test` and as part of every `mvn package`/`mvn verify`, and the same command is run by the Jenkins pipeline.
-2. **Coverage measurement (JaCoCo).** `mvn verify` writes an HTML/CSV report to `Project/target/site/jacoco/`.
-3. **Manual functional testing of the UI.** The JavaFX layer is exercised by hand through the Docker image (and with `mvn javafx:run`) using the scenarios in the table below. This approach found a real defect: adding a second card to a deck failed with "Deck not found" because the study screen held a stale immutable `Deck`. It was fixed by tracking the updated deck after each card is added.
+2. **Database tests (H2).** The JDBC code paths (users, decks, cards, transactions, seeding) run against an in-memory H2 database in MySQL mode, so no MariaDB server is needed to run them.
+3. **Headless UI tests (TestFX + Monocle).** `FlashcardAppTest` drives the real JavaFX screens without a display: login, registration, search/filter/sort, deck and card management, studying, the dashboard and language switching. This approach also found real defects: adding a second card to a deck failed with "Deck not found" because the study screen held a stale immutable `Deck`, and the deck summary did not refresh after a deck was added. Both are fixed and covered by regression tests.
+4. **Coverage measurement (JaCoCo).** `mvn verify` writes an HTML/CSV report to `Project/target/site/jacoco/`.
+5. **Security and performance tests.** See the two sections below.
+6. **Manual functional testing of the UI.** The scenarios in the table below can still be run by hand through the Docker image or `mvn javafx:run`.
 
 ### Automated test results
 
-Last run: `mvn clean package` - **33 tests, 0 failures, 0 errors, 0 skipped** (BUILD SUCCESS).
+Last run: `mvn clean verify` on JDK 21 - **130 tests, 0 failures, 0 errors, 0 skipped** (BUILD SUCCESS).
 
 | Test class | Tests | Area verified |
 |------------|------:|---------------|
-| `AuthServiceTest` | 6 | Register/login, wrong password, unknown user, case-insensitive duplicate usernames, weak credentials, role hierarchy |
+| `AuthServiceTest` | 9 | Register/login, wrong password, unknown user, case-insensitive duplicate usernames, weak credentials, role hierarchy, user lookup, hashed storage |
 | `PasswordHasherTest` | 4 | Same salt gives same hash, different salts give different hashes, match check, empty password rejected |
-| `InputSanitizerTest` | 5 | Markup/control-character stripping, trimming and length cap, null input, username and password validation |
+| `InputSanitizerTest` | 5 | Control/bidi-character stripping, markup kept, trimming and length caps, null input, username and password validation |
+| `UserTest` | 3 | Role helpers, required fields |
 | `DeckTest` | 3 | Card summary text, singular wording, rejection of empty details |
-| `DeckRepositoryTest` | 6 | Search by name/subject, subject filter, sorting, sanitised insert and version counter, unique subjects |
+| `DeckRepositoryTest` | 12 | Search, subject filter, all sort orders, defaults, sanitised insert, version counter, card-count updates (including stale deck records) |
 | `CardTest` | 2 | Text trimming, rejection of blank sides |
-| `CardBankTest` | 4 | Seeded cards, case-insensitive lookup, generated placeholder cards that stay cached |
-| `ReportServiceTest` | 3 | Totals and per-subject breakdown, report caching, registered-user count |
-| **Total** | **33** | |
+| `CardBankTest` | 7 | Seeded cards, case-insensitive lookup, placeholders that stay cached, adding cards |
+| `ReportServiceTest` | 6 | Totals, per-subject breakdown and order, empty repository, cache invalidation on deck and user changes |
+| `LocalizationTest` | 5 | Translations, right-to-left, number/date formats, message arguments, unsupported languages, all languages define all keys |
+| `DatabasePersistenceTest` | 18 | Users, decks and cards persisted and reloaded, constraints, rollback, seeding, error handling |
+| `FlashcardAppTest` | 24 | End-to-end UI scenarios (see above), including sign-in lockout |
+| `SecurityTest` | 21 | Injection, credential storage, brute force, hostile input, unsafe configuration |
+| `PerformanceTest` | 11 | Scale, hashing cost, database operations, concurrency |
+| **Total** | **130** | |
 
 ### Code coverage (JaCoCo, `mvn verify`)
 
 | Scope | Line coverage | Instruction coverage |
 |-------|--------------:|---------------------:|
-| Domain, service, repository and security classes (everything except `FlashcardApp`) | 163 of 186 lines (87.6%) | 976 of 1,112 (87.8%) |
-| Whole project including the JavaFX class `FlashcardApp` | 163 of 588 lines (27.7%) | 976 of 3,210 (30.4%) |
+| Whole project including the JavaFX class `FlashcardApp` | 926 of 954 lines (97.1%) | 5,018 of 5,152 (97.4%) |
 
-`FlashcardApp` (the UI) has no automated tests and is covered only by the manual scenarios below, which is why the whole-project figure is lower. The full report can be regenerated at any time with `mvn verify`.
+Before the database and UI tests were added the whole-project figure was about 22%, because the JavaFX class and all database code were untested. The remaining misses are mostly defensive error-handling branches. The full report can be regenerated at any time with `mvn verify`.
+
+### Security testing
+
+`SecurityTest` (tagged `security`) runs abuse cases against the real code and, for SQL, against an H2 database. Run it alone with `mvn test -Dgroups=security`.
+
+| Area | What is tested |
+|------|----------------|
+| SQL injection | Payloads such as `' OR '1'='1` and `'); DROP TABLE ...` in usernames, passwords, deck names, subjects and card text. They cannot register, log in or alter the schema, and are stored and returned as plain text |
+| Credential storage | The database holds only `salt:hash`; two users with the same password get different hashes; `User.toString()` leaks neither hash nor salt |
+| User enumeration | Wrong password and unknown user return identical errors |
+| Brute force | Lockout after 5 failures (even for the correct password), expiry, reset on success, expiry of old failures, case-insensitivity, no effect on other accounts, bounded tracking under a 12,000-name flood |
+| Hostile input | 5,000,000-character passwords and text are rejected or capped in well under a second; control and bidi-override characters are removed; truncation never splits a surrogate pair |
+| Configuration | Empty database password refused for non-local hosts (including look-alike hosts such as `localhost.evil.example`); demo accounts only seeded when safe |
+
+**Findings fixed during this work**
+
+| Finding | Risk | Fix |
+|---------|------|-----|
+| No limit on login attempts | Online password guessing (OWASP A07) | Per-username lockout (5 attempts, 5 minutes) with bounded memory; localised message in all four languages |
+| Unbounded password length | CPU exhaustion through the hash function | Passwords must be 8-128 characters; oversized or missing passwords are rejected before hashing |
+| Hard-coded demo accounts (`admin/admin1234`) created even in the real database | Well-known administrator credentials | Seeded only in in-memory mode or with `STUDYCARD_DEMO_ACCOUNTS=true` |
+| Database defaults of user `root` with an empty password, used silently | Unauthenticated database access | Warning for local use; start-up refused for non-local hosts without `DB_PASSWORD` |
+| Sanitiser stripped `<` `>` but let through control and bidi-override characters; card text was not sanitised at all | Corrupted data and visual spoofing | Control and bidi characters removed, markup kept (it is inert in JavaFX labels and all SQL is parameterised), card text sanitised and capped, surrogate-safe truncation |
+| `User.toString()` included hash and salt | Credential leakage into logs | Redacted |
+
+**Known limitations (not fixed)**
+
+- `AuthService.register` accepts any role. The UI only ever registers students, but any future API must not expose the role parameter to users.
+- Domain classes other than the login path are written for the single JavaFX thread and are not synchronised.
+- Lockout is held in memory per running instance and resets on restart. It also lets someone deliberately lock another user's account for 5 minutes, which is the usual trade-off.
+- No dependency-vulnerability scan (for example OWASP Dependency-Check) is part of the build yet.
+
+### Performance and stability testing
+
+`PerformanceTest` (tagged `performance`) measures responsiveness under load and prints `[perf]` timing lines. Run it alone with `mvn test -Dgroups=performance`. The time budgets in the assertions are generous so that they catch algorithmic regressions without being flaky on a busy build server. The database tests use in-memory H2, so they measure the application's own overhead, not network latency to a real server.
+
+Measured on the development machine (JDK 21):
+
+| Scenario | Result | Budget |
+|----------|-------:|-------:|
+| Search and sort over 10,000 decks (each of 3 sort orders) | 1-10 ms | 1,000 ms |
+| 20 incremental searches (typing) over 10,000 decks | 36 ms | 5,000 ms |
+| Add 10,000 decks in memory | 11 ms | 3,000 ms |
+| Dashboard report over 50,000 decks | 6 ms | 1,500 ms |
+| 100,000 cached dashboard reads | 3 ms | 1,000 ms |
+| Generate 200,000 placeholder cards | 181 ms | 2,000 ms |
+| One PBKDF2 hash (120,000 iterations) | about 32 ms | 1,000 ms |
+| Persist 200 decks x 10 cards (transactional, H2) | 210 ms | 20,000 ms |
+| Reload 200 decks / 2,000 cards | 62 ms | 3,000 ms |
+| Persist 300 added cards | 265 ms | 20,000 ms |
+| Start-up seeding with 300 existing decks | 404 ms | 5,000 ms |
+| 8 threads x 3 concurrent logins | 136 ms | 30,000 ms |
+| 16 threads x 10 failed logins on one account | 131-298 ms | - |
+| 16 threads x 200 searches and reports (consistent results) | about 1.3 s | 30,000 ms |
+
+**Conclusions.** No bottleneck was found at 10-50 times the expected data volume. Search and sort are linear scans that stay far below perceptible delay, report caching makes repeated dashboard views essentially free, and concurrent logins, failed-login lockout and concurrent read-only access stay correct. Possible future improvements, none needed at current scale: run password hashing off the JavaFX thread (about 30 ms today), add an index for the case-insensitive deck-title lookup used by the database layer, and reuse database connections through a pool.
 
 ### Manual functional test scenarios
 
@@ -337,11 +404,13 @@ This compiles the code, runs the tests and creates `target/flashcard-app-1.0-SNA
 ### 3. Test and coverage
 
 ```bash
-mvn test       # run the unit tests
-mvn verify     # run tests and generate the JaCoCo report
+mvn test                          # run all tests
+mvn verify                        # run tests and generate the JaCoCo report
+mvn test -Dgroups=security        # only the security tests
+mvn test -Dgroups=performance     # only the performance and stress tests
 ```
 
-Test reports are written to `target/surefire-reports/` and the coverage report to `target/site/jacoco/index.html`.
+Test reports are written to `target/surefire-reports/` and the coverage report to `target/site/jacoco/index.html`. Build and test with JDK 21 (the project's target release): JaCoCo 0.8.12 cannot instrument classes from newer JDKs. The UI tests run headlessly, so no display is needed, and they never touch a real database.
 
 ### 4. Run locally
 
@@ -349,7 +418,9 @@ Test reports are written to `target/surefire-reports/` and the coverage report t
 mvn javafx:run
 ```
 
-No configuration or database setup is required. Choose a language from the **Language** menu to run the interface in that language, then sign in with one of the seeded demo accounts, or register a new student account:
+By default no configuration or database setup is required: if no database is reachable the application keeps data in memory. To use a MariaDB/MySQL database created from `quizcard_app.sql`, set `DB_URL`, `DB_USER` and `DB_PASSWORD`. An empty password is only accepted for a database on the local machine.
+
+Choose a language from the **Language** menu to run the interface in that language, then sign in with one of the demo accounts, or register a new student account. The demo accounts are created in in-memory mode; with a database they are created only if `STUDYCARD_DEMO_ACCOUNTS=true` is set. After 5 failed sign-ins for a username, sign-in is blocked for that username for 5 minutes.
 
 | Username | Password | Role |
 |----------|----------|------|

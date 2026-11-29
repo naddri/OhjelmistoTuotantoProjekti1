@@ -142,7 +142,7 @@ public final class CardBank {
 
     /** Appends a real card to the deck, creating its card list if none exists yet. */
     public Card addCard(Deck deck, String front, String back) {
-        Card card = new Card(front, back);
+        Card card = new Card(InputSanitizer.sanitizeText(front), InputSanitizer.sanitizeText(back));
         List<Card> cards = cardsFor(deck);
         if (database != null) {
             try (Connection conn = database.connect()) {

@@ -6,6 +6,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CardBankTest {
     private final CardBank cardBank = new CardBank();
@@ -46,5 +47,35 @@ class CardBankTest {
         List<Card> second = cardBank.cardsFor(deck);
 
         assertSame(first, second);
+    }
+
+    @Test
+    void addCardAppendsToTheDecksCachedList() {
+        Deck deck = new Deck("Cell Biology", "Biology", 10);
+        List<Card> cards = cardBank.cardsFor(deck);
+
+        Card added = cardBank.addCard(deck, "  What is ATP?  ", "Energy currency");
+
+        assertEquals(new Card("What is ATP?", "Energy currency"), added);
+        assertEquals(11, cards.size());
+        assertSame(added, cards.get(10));
+    }
+
+    @Test
+    void addCardCreatesListForNewDeckOnDemand() {
+        Deck deck = new Deck("Organic Chemistry", "Chemistry", 2);
+
+        cardBank.addCard(deck, "Q", "A");
+
+        assertEquals(3, cardBank.cardsFor(deck).size());
+    }
+
+    @Test
+    void addCardRejectsBlankText() {
+        Deck deck = new Deck("Cell Biology", "Biology", 10);
+
+        assertThrows(IllegalArgumentException.class, () -> cardBank.addCard(deck, " ", "answer"));
+        assertThrows(IllegalArgumentException.class, () -> cardBank.addCard(deck, "question", null));
+        assertEquals(10, cardBank.cardsFor(deck).size());
     }
 }

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class ReportServiceTest {
@@ -29,9 +30,25 @@ class ReportServiceTest {
 
         assertEquals(3, report.totalDecks());
         assertEquals(16, report.totalCards());
-        assertEquals(9, report.decksPerSubject().get("Biology") + report.cardsPerSubject().get("Mathematics"));
         assertEquals(2, report.decksPerSubject().get("Biology"));
         assertEquals(1, report.decksPerSubject().get("Mathematics"));
+        assertEquals(9, report.cardsPerSubject().get("Biology"));
+        assertEquals(7, report.cardsPerSubject().get("Mathematics"));
+        assertEquals(16.0 / 3, report.averageCardsPerDeck(), 1e-9);
+    }
+
+    @Test
+    void breakdownKeepsSubjectInsertionOrder() {
+        ReportService.DashboardReport report = reportService.generate();
+
+        assertEquals(List.of("Biology", "Mathematics"), List.copyOf(report.decksPerSubject().keySet()));
+    }
+
+    @Test
+    void emptyRepositoryHasZeroAverage() {
+        ReportService empty = new ReportService(new DeckRepository(List.of()), authService);
+
+        assertEquals(0.0, empty.generate().averageCardsPerDeck());
     }
 
     @Test
@@ -43,7 +60,17 @@ class ReportServiceTest {
         deckRepository.addDeck("New Deck", "History", 4);
         ReportService.DashboardReport third = reportService.generate();
 
+        assertNotSame(first, third);
         assertEquals(4, third.totalDecks());
+    }
+
+    @Test
+    void refreshesCachedReportWhenUsersRegister() {
+        assertEquals(0, reportService.generate().registeredUsers());
+
+        authService.register("student1", "password123".toCharArray(), Role.STUDENT);
+
+        assertEquals(1, reportService.generate().registeredUsers());
     }
 
     @Test

@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InputSanitizerTest {
     @Test
-    void stripsMarkupAndControlCharacters() {
-        assertEquals("scriptalert('xss')/script", InputSanitizer.sanitize("<script>alert('xss')</script>"));
+    void keepsMarkupCharactersButStripsControlAndBidiOverrideCharacters() {
+        assertEquals("<script>alert('xss')</script>", InputSanitizer.sanitize("<script>alert('xss')</script>"));
+        assertEquals("x < y", InputSanitizer.sanitize("x < y"));
         assertEquals("Hello", InputSanitizer.sanitize("Hel\u0007lo"));
+        assertEquals("abc", InputSanitizer.sanitize("a\u202Eb\u2066c"));
     }
 
     @Test
@@ -36,7 +38,9 @@ class InputSanitizerTest {
     @Test
     void validatesPasswordLength() {
         assertTrue(InputSanitizer.isValidPassword("longenough".toCharArray()));
+        assertTrue(InputSanitizer.isValidPassword("a".repeat(128).toCharArray()));
         assertFalse(InputSanitizer.isValidPassword("short".toCharArray()));
+        assertFalse(InputSanitizer.isValidPassword("a".repeat(129).toCharArray()));
         assertFalse(InputSanitizer.isValidPassword(null));
     }
 }

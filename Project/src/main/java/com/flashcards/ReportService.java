@@ -1,5 +1,6 @@
 package com.flashcards;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ public final class ReportService {
 
     private DashboardReport cachedReport;
     private int cachedVersion = -1;
+    private int cachedUserCount = -1;
 
     public ReportService(DeckRepository deckRepository, AuthService authService) {
         this.deckRepository = deckRepository;
@@ -23,7 +25,8 @@ public final class ReportService {
 
     public DashboardReport generate() {
         int currentVersion = deckRepository.version();
-        if (cachedReport != null && cachedVersion == currentVersion) {
+        int currentUserCount = authService.userCount();
+        if (cachedReport != null && cachedVersion == currentVersion && cachedUserCount == currentUserCount) {
             return cachedReport;
         }
 
@@ -44,10 +47,11 @@ public final class ReportService {
                 decks.size(),
                 totalCards,
                 averageCardsPerDeck,
-                Map.copyOf(decksPerSubject),
-                Map.copyOf(cardsPerSubject),
-                authService.userCount());
+                Collections.unmodifiableMap(decksPerSubject),
+                Collections.unmodifiableMap(cardsPerSubject),
+                currentUserCount);
         cachedVersion = currentVersion;
+        cachedUserCount = currentUserCount;
         return cachedReport;
     }
 

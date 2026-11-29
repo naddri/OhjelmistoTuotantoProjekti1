@@ -1,7 +1,5 @@
 package com.flashcards;
 
-import java.util.Objects;
-
 public record Deck(String name, String subject, int cardCount) {
     public Deck {
         if (name == null || name.isBlank()) {

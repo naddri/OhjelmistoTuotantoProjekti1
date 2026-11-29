@@ -21,4 +21,10 @@ public record User(String username, String passwordHash, String salt, Role role)
     public boolean canManageContent() {
         return role == Role.TEACHER || role == Role.ADMIN;
     }
+
+    /** Redacted so credentials can't leak through logging or string concatenation. */
+    @Override
+    public String toString() {
+        return "User[username=" + username + ", role=" + role + "]";
+    }
 }
