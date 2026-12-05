@@ -33,7 +33,7 @@ pipeline {
 
         stage('Build and Test') {
             steps {
-                dir('Project') {
+                dir('app') {
                     bat 'java -version'
                     bat 'mvn -version'
                     bat 'mvn clean verify'
@@ -43,7 +43,7 @@ pipeline {
 
         stage('SonarQube Analysis') {
             steps {
-                dir('Project') {
+                dir('app') {
                     withCredentials([string(
                         credentialsId: 'SONAR_TOKEN',
                         variable: 'SONAR_TOKEN'
@@ -65,9 +65,9 @@ pipeline {
 
         stage('Check Dockerfile') {
             steps {
-                dir('Project') {
+                dir('app') {
                     bat 'dir'
-                    bat 'if not exist Dockerfile exit /b 1'
+                    bat 'if not exist ..\\docker\\Dockerfile exit /b 1'
                     bat 'if not exist target/flashcard-app-1.0-SNAPSHOT.jar exit /b 1'
                 }
             }
@@ -75,7 +75,7 @@ pipeline {
 
         stage('Build Docker Image') {
             steps {
-                dir('Project') {
+                dir('app') {
                     bat '''
                         @echo off
 
@@ -90,7 +90,7 @@ pipeline {
                         "%DOCKER_EXE%" info
                         if errorlevel 1 exit /b 1
 
-                        "%DOCKER_EXE%" build -t "%DOCKERHUB_REPO%:%DOCKER_IMAGE_TAG%" .
+                        "%DOCKER_EXE%" build -f ..\\docker\\Dockerfile -t "%DOCKERHUB_REPO%:%DOCKER_IMAGE_TAG%" .
                         if errorlevel 1 exit /b 1
                     '''
                 }
@@ -120,10 +120,10 @@ pipeline {
 
     post {
         always {
-            junit testResults: 'Project/target/surefire-reports/*.xml',
+            junit testResults: 'app/target/surefire-reports/*.xml',
                   allowEmptyResults: true
 
-            archiveArtifacts artifacts: 'Project/target/site/jacoco/**/*',
+            archiveArtifacts artifacts: 'app/target/site/jacoco/**/*',
                              allowEmptyArchive: true
 
             bat '''
