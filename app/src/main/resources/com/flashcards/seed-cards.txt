@@ -1,0 +1,46 @@
+# Built-in cards for the seeded decks. Format: [Deck name] followed by one "question | answer" per line.
+# Blank lines and lines starting with # are ignored.
+
+[Cell Biology]
+What is the powerhouse of the cell? | The mitochondrion
+What molecule carries genetic information? | DNA
+What organelle synthesizes proteins? | The ribosome
+What process do plants use to capture light energy? | Photosynthesis
+What is the basic unit of life? | The cell
+What structure controls what enters and exits the cell? | The cell membrane
+What structure contains the cell's genetic material? | The nucleus
+What organelle breaks down waste materials in the cell? | The lysosome
+What process do cells use to divide into two identical daughter cells? | Mitosis
+What network of tubes transports proteins within the cell? | The endoplasmic reticulum
+
+[20th Century History]
+In what year did World War I begin? | 1914
+What event started the Great Depression? | The 1929 stock market crash
+In what year did World War II end? | 1945
+What wall fell in 1989, symbolizing the end of the Cold War? | The Berlin Wall
+What treaty ended World War I? | The Treaty of Versailles
+What international organization was founded in 1945 to promote peace? | The United Nations
+What attack on December 7, 1941 brought the US into World War II? | The attack on Pearl Harbor
+What 1969 event was a major milestone of the space race? | The Moon landing
+
+[Calculus]
+What is the derivative of x^2? | 2x
+What does the integral symbol represent? | The area under a curve
+What is the derivative of a constant? | 0
+What rule finds the derivative of a product of two functions? | The product rule
+What is the limit definition of a derivative? | lim h->0 (f(x+h) - f(x)) / h
+What is the derivative of sin(x)? | cos(x)
+What theorem connects derivatives and integrals? | The Fundamental Theorem of Calculus
+What is the derivative of cos(x)? | -sin(x)
+What rule differentiates a composition of functions? | The chain rule
+What does a definite integral calculate between two bounds? | The net area under the curve between those bounds
+
+[Literary Devices]
+What device compares two things using 'like' or 'as'? | Simile
+What device gives human traits to non-human things? | Personification
+What device repeats the same consonant sound? | Alliteration
+What device foreshadows later events in a story? | Foreshadowing
+What device directly compares two unlike things without 'like' or 'as'? | Metaphor
+What device is a deliberate exaggeration for effect? | Hyperbole
+What device uses words that imitate sounds? | Onomatopoeia
+What device places contrasting ideas side by side? | Juxtaposition

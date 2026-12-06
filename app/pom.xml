@@ -72,6 +72,8 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.0</version>
                 <configuration>
+                    <!-- Keep the console readable: per-test output goes to target/surefire-reports/*-output.txt -->
+                    <redirectTestOutputToFile>true</redirectTestOutputToFile>
                     <!-- @{argLine} keeps the JaCoCo agent; the rest runs JavaFX UI tests without a display -->
                     <argLine>@{argLine} -Dtestfx.headless=true -Dglass.platform=Monocle -Dmonocle.platform=Headless -Dprism.order=sw -Dprism.text=t2k -Djava.awt.headless=true</argLine>
                     <!-- Keep UI tests off any real database -->

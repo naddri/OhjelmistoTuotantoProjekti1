@@ -9,8 +9,14 @@ pipeline {
         skipDefaultCheckout()
     }
 
+    // The Docker Hub push only runs when this box is ticked in "Build with Parameters"
+    parameters {
+        booleanParam(name: 'PUSH_IMAGE', defaultValue: false,
+                description: 'Push the Docker image to Docker Hub')
+    }
+
     environment {
-        JAVA_HOME = 'C:/Program Files/Java/jdk-27'
+        JAVA_HOME = 'C:/Program Files/Java/jdk-21.0.12'
 
         PATH = "${JAVA_HOME}/bin;C:/Users/nadri/AppData/Local/Programs/DockerDesktop/resources/bin;${env.PATH}"
 
@@ -76,6 +82,7 @@ pipeline {
         stage('Build Docker Image') {
             steps {
                 dir('app') {
+                    // The multi-stage Dockerfile compiles the app itself; the image is tagged latest and with the build number
                     bat '''
                         @echo off
 
@@ -90,7 +97,7 @@ pipeline {
                         "%DOCKER_EXE%" info
                         if errorlevel 1 exit /b 1
 
-                        "%DOCKER_EXE%" build -f ..\\docker\\Dockerfile -t "%DOCKERHUB_REPO%:%DOCKER_IMAGE_TAG%" .
+                        "%DOCKER_EXE%" build -f ..\\docker\\Dockerfile -t "%DOCKERHUB_REPO%:%DOCKER_IMAGE_TAG%" -t "%DOCKERHUB_REPO%:%BUILD_NUMBER%" .
                         if errorlevel 1 exit /b 1
                     '''
                 }
@@ -98,6 +105,7 @@ pipeline {
         }
 
         stage('Push Docker Image to Docker Hub') {
+            when { expression { params.PUSH_IMAGE } }
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'naddri',
@@ -111,6 +119,9 @@ pipeline {
                         if errorlevel 1 exit /b 1
 
                         "%DOCKER_EXE%" push "%DOCKERHUB_REPO%:%DOCKER_IMAGE_TAG%"
+                        if errorlevel 1 exit /b 1
+
+                        "%DOCKER_EXE%" push "%DOCKERHUB_REPO%:%BUILD_NUMBER%"
                         if errorlevel 1 exit /b 1
                     '''
                 }

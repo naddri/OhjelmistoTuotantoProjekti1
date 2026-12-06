@@ -1,0 +1,38 @@
+services:
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:-example}
+      MARIADB_DATABASE: quizcard_app
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+      # Runs once, when the data volume is first created
+      - ./database/quizcard_app.sql:/docker-entrypoint-initdb.d/01-quizcard_app.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build:
+      context: ./app
+      dockerfile: ../docker/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mariadb://db:3306/quizcard_app?useUnicode=true&characterEncoding=utf8
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-example}
+      # Demo accounts (admin/teacher/student) for reviewers; remove for real use
+      STUDYCARD_DEMO_ACCOUNTS: "true"
+      # X server on the host (Xming/VcXsrv on Windows)
+      DISPLAY: ${DISPLAY_SERVER:-host.docker.internal:0.0}
+
+volumes:
+  db-data:

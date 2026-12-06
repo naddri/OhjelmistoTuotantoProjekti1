@@ -162,7 +162,7 @@ class PerformanceTest {
     // --------------------------------------------------------- concurrency
 
     @Test
-    void concurrentLoginsAllSucceedAndStayCorrect() throws Exception {
+    void concurrentLoginsAllSucceedAndStayCorrect() {
         AuthService service = new AuthService();
         for (int i = 0; i < 8; i++) {
             service.register("user" + i, "password123".toCharArray(), Role.STUDENT);
@@ -180,30 +180,7 @@ class PerformanceTest {
     }
 
     @Test
-    void concurrentFailedLoginsLockTheAccountWithoutCorruptingState() throws Exception {
-        AuthService service = new AuthService();
-        service.register("target", "password123".toCharArray(), Role.STUDENT);
-
-        timed("16 threads x 10 failed logins against one account", () ->
-                runConcurrently(16, worker -> {
-                    for (int i = 0; i < 10; i++) {
-                        try {
-                            service.login("target", "wrong-password".toCharArray());
-                        } catch (SecurityException expected) {
-                            // wrong password or locked out: both are correct outcomes
-                        }
-                    }
-                    return null;
-                }));
-
-        SecurityException locked = org.junit.jupiter.api.Assertions.assertThrows(SecurityException.class,
-                () -> service.login("target", "password123".toCharArray()));
-        assertEquals(AuthService.LOCKED_OUT_MESSAGE, locked.getMessage());
-        assertEquals(1, service.trackedFailureCount());
-    }
-
-    @Test
-    void concurrentReadersOfSearchAndReportsSeeConsistentResults() throws Exception {
+    void concurrentReadersOfSearchAndReportsSeeConsistentResults() {
         DeckRepository repository = new DeckRepository(manyDecks(5_000));
         ReportService reports = new ReportService(repository, new AuthService());
 

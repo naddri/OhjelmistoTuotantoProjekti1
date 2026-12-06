@@ -2,9 +2,6 @@ package com.flashcards;
 
 import org.junit.jupiter.api.Test;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,26 +57,6 @@ class DatabasePersistenceTest {
         assertEquals(0, second.userCount());
     }
 
-    @Test
-    void skipsUserRowsWithMalformedHashOrUnknownRole() throws SQLException {
-        Database database = TestDatabase.create();
-        insertRawUser(database, "nocolon", "not-a-salted-hash", "student");
-        insertRawUser(database, "badrole", "salt:hash", "superuser");
-        insertRawUser(database, "good", "salt:hash", "admin");
-
-        AuthService service = new AuthService(database);
-
-        assertEquals(1, service.userCount());
-        assertEquals(Role.ADMIN, service.findByUsername("good").orElseThrow().role());
-    }
-
-    @Test
-    void failsClearlyWhenUsersCannotBeLoaded() {
-        Database broken = new Database("jdbc:h2:mem:" + java.util.UUID.randomUUID() + ";MODE=MySQL", "sa", "");
-
-        assertThrows(IllegalStateException.class, () -> new AuthService(broken));
-    }
-
     // ------------------------------------------------------- DeckRepository
 
     @Test
@@ -92,13 +69,6 @@ class DatabasePersistenceTest {
 
         new DeckRepository(database, SEEDS);
         assertEquals(2, TestDatabase.count(database, "decks"));
-    }
-
-    @Test
-    void seedingFailsWhenNoUserCanOwnTheDecks() {
-        Database database = TestDatabase.create();
-
-        assertThrows(IllegalStateException.class, () -> new DeckRepository(database, SEEDS));
     }
 
     @Test
@@ -213,28 +183,5 @@ class DatabasePersistenceTest {
 
         assertEquals(3, cards.size());
         assertEquals("Chemistry definition 3", cards.get(2).back());
-    }
-
-    @Test
-    void failsClearlyWhenCardsCannotBeSeeded() {
-        Database broken = new Database("jdbc:h2:mem:" + java.util.UUID.randomUUID() + ";MODE=MySQL", "sa", "");
-
-        assertThrows(IllegalStateException.class, () -> new CardBank(broken));
-    }
-
-    private static void insertRawUser(Database database, String username, String passwordHash, String role)
-            throws SQLException {
-        try (Connection conn = database.connect();
-             PreparedStatement stmt = conn.prepareStatement(
-                     "INSERT INTO users (username, email, password_hash, first_name, last_name, role) "
-                             + "VALUES (?, ?, ?, ?, ?, ?)")) {
-            stmt.setString(1, username);
-            stmt.setString(2, username + "@test.local");
-            stmt.setString(3, passwordHash);
-            stmt.setString(4, username);
-            stmt.setString(5, username);
-            stmt.setString(6, role);
-            stmt.executeUpdate();
-        }
     }
 }

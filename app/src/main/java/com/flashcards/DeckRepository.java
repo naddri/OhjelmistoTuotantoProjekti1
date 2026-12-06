@@ -13,8 +13,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Holds the deck collection and provides validated inserts plus search,
- * filtering and sorting used by the deck list screen.
+ * Holds the deck collection, optionally persisted in the decks and cards tables (without a database the
+ * decks live in memory only), and provides validated inserts plus search, filtering and sorting used by
+ * the deck list screen.
  */
 public final class DeckRepository {
     private final List<Deck> decks = new ArrayList<>();

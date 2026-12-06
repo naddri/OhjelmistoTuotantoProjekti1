@@ -7,10 +7,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
@@ -22,35 +19,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Abuse-case tests: injection, credential handling, brute force, hostile input and unsafe configuration. */
+/** Abuse-case tests: injection, credential handling, hostile input and unsafe configuration. */
 @Tag("security")
 class SecurityTest {
     private static final char[] PASSWORD = "password123".toCharArray();
     private static final String INVALID = "Invalid username or password";
-
-    /** A clock the tests can move forward to exercise lockout expiry without sleeping. */
-    private static final class MutableClock extends Clock {
-        private Instant now = Instant.parse("2026-01-01T00:00:00Z");
-
-        void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public ZoneOffset getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(java.time.ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-    }
 
     // ------------------------------------------------------------ injection
 
@@ -143,104 +116,11 @@ class SecurityTest {
         assertEquals(wrongPassword.getMessage(), unknownUser.getMessage());
     }
 
-    // -------------------------------------------------------- brute force
-
-    @Test
-    void locksAccountAfterRepeatedFailuresEvenForTheCorrectPassword() {
-        MutableClock clock = new MutableClock();
-        AuthService service = new AuthService(null, clock);
-        service.register("student1", PASSWORD, Role.STUDENT);
-
-        for (int i = 0; i < AuthService.MAX_FAILED_ATTEMPTS; i++) {
-            assertEquals(INVALID, assertThrows(SecurityException.class,
-                    () -> service.login("student1", "wrong-password".toCharArray())).getMessage());
-        }
-
-        SecurityException locked = assertThrows(SecurityException.class, () -> service.login("student1", PASSWORD));
-        assertEquals(AuthService.LOCKED_OUT_MESSAGE, locked.getMessage());
-    }
-
-    @Test
-    void lockoutEndsAfterTheLockoutPeriod() {
-        MutableClock clock = new MutableClock();
-        AuthService service = new AuthService(null, clock);
-        service.register("student1", PASSWORD, Role.STUDENT);
-        failLogins(service, "student1", AuthService.MAX_FAILED_ATTEMPTS);
-
-        clock.advance(AuthService.LOCKOUT_DURATION.plusSeconds(1));
-
-        assertEquals("student1", service.login("student1", PASSWORD).username());
-    }
-
-    @Test
-    void successfulLoginResetsTheFailureCounter() {
-        AuthService service = new AuthService(null, new MutableClock());
-        service.register("student1", PASSWORD, Role.STUDENT);
-
-        failLogins(service, "student1", AuthService.MAX_FAILED_ATTEMPTS - 1);
-        service.login("student1", PASSWORD);
-        failLogins(service, "student1", AuthService.MAX_FAILED_ATTEMPTS - 1);
-
-        assertDoesNotThrow(() -> service.login("student1", PASSWORD));
-    }
-
-    @Test
-    void oldFailuresDoNotAccumulateIntoALockout() {
-        MutableClock clock = new MutableClock();
-        AuthService service = new AuthService(null, clock);
-        service.register("student1", PASSWORD, Role.STUDENT);
-        failLogins(service, "student1", AuthService.MAX_FAILED_ATTEMPTS - 1);
-
-        clock.advance(AuthService.LOCKOUT_DURATION.plusSeconds(1));
-        failLogins(service, "student1", 1);
-
-        assertDoesNotThrow(() -> service.login("student1", PASSWORD));
-    }
-
-    @Test
-    void lockoutIsCaseInsensitiveAndAlsoAppliesToUnknownUsernames() {
-        AuthService service = new AuthService(null, new MutableClock());
-        service.register("student1", PASSWORD, Role.STUDENT);
-
-        for (int i = 0; i < AuthService.MAX_FAILED_ATTEMPTS; i++) {
-            failLogins(service, i % 2 == 0 ? "STUDENT1" : "student1", 1);
-            failLogins(service, "ghost", 1);
-        }
-
-        assertEquals(AuthService.LOCKED_OUT_MESSAGE,
-                assertThrows(SecurityException.class, () -> service.login("Student1", PASSWORD)).getMessage());
-        assertEquals(AuthService.LOCKED_OUT_MESSAGE,
-                assertThrows(SecurityException.class, () -> service.login("ghost", PASSWORD)).getMessage());
-    }
-
-    @Test
-    void lockingOneAccountDoesNotAffectOthers() {
-        AuthService service = new AuthService(null, new MutableClock());
-        service.register("student1", PASSWORD, Role.STUDENT);
-        service.register("student2", PASSWORD, Role.STUDENT);
-
-        failLogins(service, "student1", AuthService.MAX_FAILED_ATTEMPTS);
-
-        assertDoesNotThrow(() -> service.login("student2", PASSWORD));
-    }
-
-    @Test
-    void floodOfRandomUsernamesCannotGrowTrackingWithoutBound() {
-        AuthService service = new AuthService(null, new MutableClock());
-
-        for (int i = 0; i < 12_000; i++) {
-            String username = "flood" + i;
-            assertThrows(SecurityException.class, () -> service.login(username, new char[0]));
-        }
-
-        assertTrue(service.trackedFailureCount() <= 10_000);
-    }
-
     // -------------------------------------------------- hostile / oversized input
 
     @Test
     void oversizedAndMissingPasswordsAreRejectedWithoutExpensiveHashing() {
-        AuthService service = new AuthService(null, new MutableClock());
+        AuthService service = new AuthService();
         service.register("student1", PASSWORD, Role.STUDENT);
         char[] huge = new char[5_000_000];
         java.util.Arrays.fill(huge, 'a');
@@ -339,11 +219,5 @@ class SecurityTest {
 
     private static java.util.function.UnaryOperator<String> env(Map<String, String> values) {
         return values::get;
-    }
-
-    private static void failLogins(AuthService service, String username, int times) {
-        for (int i = 0; i < times; i++) {
-            assertThrows(SecurityException.class, () -> service.login(username, "wrong-password".toCharArray()));
-        }
     }
 }

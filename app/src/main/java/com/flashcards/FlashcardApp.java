@@ -248,7 +248,6 @@ public final class FlashcardApp extends Application {
             case "Username is already taken" -> text("error.usernameTaken");
             case "Username must be 3-32 characters (letters, digits, '.', '_' or '-')" -> text("error.usernameRule");
             case "Password must be 8-128 characters" -> text("error.passwordRule");
-            case AuthService.LOCKED_OUT_MESSAGE -> text("error.tooManyAttempts");
             case "Deck name cannot be blank" -> text("error.deckName");
             case "Deck subject cannot be blank" -> text("error.deckSubject");
             case "A deck needs at least one card" -> text("error.deckCardCount");
