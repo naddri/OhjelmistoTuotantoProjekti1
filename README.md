@@ -75,8 +75,8 @@ Planning and review documents used in every sprint section below:
 - Unit testing strategy: JUnit 5 with Maven Surefire, coverage with JaCoCo, an in-memory H2 database to test the JDBC code without a real server, and TestFX for headless UI tests.
 
 **Diagrams**
-- [Use case diagram](docs/diagrams/use-case-diagram.md)
-- [ER diagram](docs/diagrams/er-diagram.md)
+- [Use case diagram](docs/Diagrams/use-case-diagram.png)
+- [ER diagram](docs/Diagrams/er-diagram.png)
 
 **Artifacts**
 - Sprint planning: [Project plan](docs/planning/FlashCardsPlanRyhmä8.pdf)
@@ -163,10 +163,10 @@ Planning and review documents used in every sprint section below:
 
 ## 11. Sprint 8 – Documentation & Finalization
 **Summary**
-- Technical documentation: this README, the [architecture document](docs/diagrams/architecture.md), the [ER diagram](docs/diagrams/er-diagram.md) and the [use case diagram](docs/diagrams/use-case-diagram.md).
+- Technical documentation: this README, the [deployment diagram](docs/Diagrams/deployment.png), the [ER diagram](docs/Diagrams/er-diagram.png) and the [use case diagram](docs/Diagrams/use-case-diagram.png).
 - User documentation: [User guide](docs/user-guide.md).
 - API documentation: not applicable; Studycard is a desktop application and exposes no REST or other API.
-- Final system architecture diagram: [docs/diagrams/architecture.md](docs/diagrams/architecture.md).
+- Final deployment diagram: [docs/Diagrams/deployment.png](docs/Diagrams/deployment.png).
 - Final sprint review and project closure completed.
 
 **Finalization artifacts**
@@ -254,7 +254,7 @@ Performance testing:
 ├── docs/
 │   ├── planning/       Project plan and product vision
 │   ├── sprint-reports/ Sprint review reports
-│   ├── diagrams/       Use case, ER and architecture diagrams
+│   ├── Diagrams/       Use case, ER and deployment diagrams
 │   ├── evaluation/     Heuristic usability evaluation
 │   ├── testing/        User acceptance test cases
 │   └── user-guide.md   End-user documentation
