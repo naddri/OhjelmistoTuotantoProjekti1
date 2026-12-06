@@ -50,6 +50,7 @@ Development was completed in 8 sprints, each 2 weeks (total 16 weeks).
 Planning and review documents used in every sprint section below:
 - Sprint planning: [Project plan](docs/planning/FlashCardsPlanRyhmä8.pdf)
 - Sprint reviews: [Sprint Reviews Compilation](docs/sprint-reports/StudycardSprintReviews.pdf), plus the separate [Sprint 1](docs/sprint-reports/Sprint_1_Review_Report_Frans_Artturi_Rafi.pdf) and [Sprint 2](docs/sprint-reports/Team%208%20-%20Sprint%202%20Review%20Report.pdf) review reports
+- Project management board: [Trello board](https://trello.com/b/W8nkAuF3/studycard-software-development-project-1)
 
 ## 4. Sprint 1 – Project Planning & Vision
 **Summary**
